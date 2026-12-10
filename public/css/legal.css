@@ -25,3 +25,4 @@
 .legal-foot a { color: var(--text-2); }
 .legal-foot a:hover { color: var(--text); }
 .legal-foot span { margin-left: auto; }
+.legal p a, .legal li a { text-decoration: underline; text-underline-offset: 3px; }

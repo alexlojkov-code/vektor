@@ -33,6 +33,9 @@
   <link rel="stylesheet" href="css/landing.css">
   <link rel="stylesheet" href="css/motion.css">
   <link rel="stylesheet" href="css/liquid-glass.css">
+  <script type="module" src="js/monitor.js"></script>
+  <script defer src="/_vercel/insights/script.js"></script>
+  <script defer src="/_vercel/speed-insights/script.js"></script>
 </head>
 <body>
   <header class="nav intro intro-0" id="nav">
@@ -193,10 +196,10 @@
         <h2 class="section-title" data-split>Частые <span class="accent-word">вопросы</span></h2>
         <div class="faq" data-stagger>
           <details data-reveal><summary>Чем «Вектор» отличается от обычного AI-чата?</summary><p>Ассистент помнит профиль вашего бренда, работает в режиме конкретного направления маркетинга со своей структурой ответа и связан с задачами и калькулятором: идею можно сразу посчитать и запланировать.</p></details>
-          <details data-reveal><summary>Нужна ли регистрация?</summary><p>Нет. В первой версии все данные хранятся в вашем браузере. Аккаунты и синхронизация между устройствами появятся в следующих версиях.</p></details>
+          <details data-reveal><summary>Нужна ли регистрация?</summary><p>Нет. Без аккаунта всё работает сразу, а данные хранятся в вашем браузере. Аккаунт по почте нужен, чтобы видеть одни и те же чаты и задачи на телефоне и компьютере, и даёт больше запросов к AI в день: 50 вместо 15.</p></details>
           <details data-reveal><summary>Можно ли доверять цифрам от AI?</summary><p>Ассистенту запрещено выдумывать статистику и названия СМИ: оценки он помечает словом «оценка». Расчёты метрик делает калькулятор по точным формулам, а не AI.</p></details>
           <details data-reveal><summary>Какие метрики есть в калькуляторе?</summary><p>CTR, CPC, CPM, CPV, CPA, CPL, частота, конверсии, средний чек, ROI, ROMI, ROAS, ДРР, допустимый CPA, CAC, LTV, LTV/CAC, окупаемость CAC, ARPU, ARPPU, Churn, Retention, ER, ERR, CPF, email-метрики, NPS и калькулятор воронки.</p></details>
-          <details data-reveal><summary>Безопасно ли вводить данные?</summary><p>Задачи, чаты и профиль бренда хранятся только в вашем браузере. На сервер уходит лишь текст запроса к AI. Не вводите персональные данные клиентов.</p></details>
+          <details data-reveal><summary>Безопасно ли вводить данные?</summary><p>Без аккаунта задачи, чаты и профиль бренда хранятся только в вашем браузере. С аккаунтом они синхронизируются через защищённую базу данных, пароль хранится только в виде хэша. Текст запроса к AI передаётся в Google Gemini, поэтому не вводите персональные данные клиентов. Подробнее — в <a href="privacy.html">политике конфиденциальности</a>.</p></details>
         </div>
       </div>
     </section>
@@ -223,6 +226,7 @@
         <a href="app.html#/calc">Калькулятор</a>
         <a href="#faq">FAQ</a>
         <a href="privacy.html">Конфиденциальность</a>
+        <a href="terms.html">Условия</a>
       </nav>
     </div>
   </footer>

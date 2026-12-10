@@ -1,9 +1,9 @@
 /* Service worker «Вектора»: приложение открывается и без интернета.
    Стратегия — сначала сеть: после деплоя пользователь сразу получает свежую версию,
    а копия в кэше нужна, когда сети нет или она отвечает дольше 4 секунд.
-   /api/* и чужие домены не трогаем: AI, вход и синхронизация всегда идут в сеть.
+   /api/*, /_vercel/* (аналитика) и чужие домены не трогаем: AI, вход и синхронизация всегда идут в сеть.
    При изменении списка SHELL поднимите номер версии в CACHE. */
-const CACHE = 'vektor-v2';
+const CACHE = 'vektor-v3';
 const TIMEOUT_MS = 4000;
 const SHELL = [
   '/app.html',
@@ -13,7 +13,7 @@ const SHELL = [
   '/css/tokens.css', '/css/base.css', '/css/app.css', '/css/liquid-glass.css',
   '/js/app.js', '/js/store.js', '/js/ui.js', '/js/chat.js', '/js/markdown.js', '/js/directions.js',
   '/js/tasks.js', '/js/calc.js', '/js/metrics.js', '/js/account.js', '/js/merge.js', '/js/pwa.js',
-  '/js/liquid-glass.js',
+  '/js/liquid-glass.js', '/js/monitor.js',
 ];
 
 self.addEventListener('install', event => {
@@ -31,7 +31,7 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const req = event.request;
   const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/_vercel/')) return;
   event.respondWith(networkFirst(event, req));
 });
 
