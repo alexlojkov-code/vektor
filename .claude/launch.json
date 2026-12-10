@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "vektor", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 5290, "env": { "PORT": "5290" } }
+  ]
+}

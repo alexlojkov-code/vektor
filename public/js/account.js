@@ -36,7 +36,7 @@ const api = (path, { method = 'GET', data } = {}) => fetch(path, {
 const base = () => (lastSynced ? JSON.parse(lastSynced) : null);
 // Пока AI пишет ответ, данные не подменяем: чат держит ссылку на сообщение
 const generating = () => state.chats.some(c => c.messages.some(m => m.pending));
-const live = () => ({ brand: state.brand, chats: state.chats, tasks: state.tasks, settings: state.settings, deleted: state.deleted });
+const live = () => ({ brand: state.brand, brands: state.brands, chats: state.chats, tasks: state.tasks, settings: state.settings, deleted: state.deleted });
 
 function setStatus(status) {
   account.status = status;

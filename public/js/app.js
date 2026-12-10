@@ -1,6 +1,6 @@
 // Каркас приложения: hash-роутинг, боковая панель, таб-бар, тема, экраны «Сегодня» и «Профиль бренда».
-import { state, save, onChange, getChat } from './store.js';
-import { esc, icon, applyColors, toast, daysFromToday, timeAgo, todayISO } from './ui.js';
+import { state, save, onChange, getChat, saveBrand, switchBrand, createBrand, deleteBrand, brandFilled, brandLabel } from './store.js';
+import { esc, icon, applyColors, toast, daysFromToday, timeAgo, todayISO, confirmDialog } from './ui.js';
 import { directionById } from './directions.js';
 import { renderChatHome, renderChat, aiStatus } from './chat.js';
 import { renderTasks, taskRow, bindTaskRows, openTaskEditor } from './tasks.js';
@@ -15,7 +15,7 @@ const NAV = [
   { id: 'chat', label: 'AI-чат', href: '#/chat', icon: 'chat' },
   { id: 'tasks', label: 'Задачи', href: '#/tasks', icon: 'tasks' },
   { id: 'calc', label: 'Калькулятор', href: '#/calc', icon: 'calc' },
-  { id: 'brand', label: 'Профиль бренда', href: '#/brand', icon: 'brand' },
+  { id: 'brand', label: 'Профили брендов', href: '#/brand', icon: 'brand' },
 ];
 
 /* ---------- Тема ---------- */
@@ -153,7 +153,6 @@ function renderToday() {
     .filter(t => t.status !== 'done' && t.dueDate && daysFromToday(t.dueDate) <= 0)
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const open = state.tasks.filter(t => t.status !== 'done').length;
-  const brandFilled = Object.values(state.brand).some(Boolean);
   const quick = [
     ['pr', 0], ['content', 0], ['performance', 0], ['research', 0],
   ].map(([dir, i]) => ({ d: directionById(dir), s: directionById(dir).scenarios[i] }));
@@ -168,7 +167,7 @@ function renderToday() {
         <a class="btn btn-primary" href="#/chat">${icon('sparkle')}<span>Спросить AI</span></a>
       </header>
 
-      ${brandFilled ? '' : `
+      ${brandFilled(state.brand) ? '' : `
       <a class="card card-gradient hint-card card-interactive" href="#/brand">
         <div><h2>Заполните <span class="accent-word">профиль бренда</span></h2>
         <p class="muted">Две минуты — и ассистент будет учитывать продукт, аудиторию и tone of voice в каждом ответе.</p></div>
@@ -243,32 +242,70 @@ const BRAND_FIELDS = [
 ];
 
 function renderBrand() {
+  const active = state.brand;
+  const many = state.brands.length > 0;
   main.innerHTML = `
     <div class="page page-narrow">
       <header class="page-head"><div>
-        <h1>Профиль <span class="accent-word">бренда</span></h1>
-        <p class="muted">Ассистент учитывает эти данные в каждом ответе. Хранятся в браузере, а после входа в аккаунт — синхронизируются между устройствами.</p>
+        <h1>Профили <span class="accent-word">брендов</span></h1>
+        <p class="muted">Ассистент учитывает активный профиль в каждом ответе. Ведёте несколько клиентов — заведите профиль на каждого: новый чат начинается с активного профиля и помнит его.</p>
       </div></header>
+      ${many ? `<div class="brand-tabs" role="group" aria-label="Профили">
+        ${state.brands.map(b => `<button type="button" class="brand-tab" data-brand="${esc(b.id)}" aria-pressed="${b.id === active.id}">
+          <span class="brand-avatar" aria-hidden="true">${esc(brandLabel(b).slice(0, 1).toUpperCase())}</span><span class="brand-tab-name">${esc(brandLabel(b))}</span></button>`).join('')}
+        <button type="button" class="brand-tab brand-tab-add" data-new>${icon('plus')}<span>Новый профиль</span></button>
+      </div>` : ''}
       <form class="card form-grid" id="brand-form" novalidate>
         ${BRAND_FIELDS.map(([key, label, type, ph, max]) => `
           <label class="field${type === 'textarea' ? ' field-wide' : ''}"><span>${label}</span>
             ${type === 'textarea'
-              ? `<textarea class="textarea" name="${key}" maxlength="${max}" placeholder="${esc(ph)}">${esc(state.brand[key])}</textarea>`
-              : `<input class="input" name="${key}" maxlength="${max}" placeholder="${esc(ph)}" value="${esc(state.brand[key])}">`}
+              ? `<textarea class="textarea" name="${key}" maxlength="${max}" placeholder="${esc(ph)}">${esc(active[key])}</textarea>`
+              : `<input class="input" name="${key}" maxlength="${max}" placeholder="${esc(ph)}" value="${esc(active[key])}">`}
           </label>`).join('')}
         <div class="form-actions field-wide">
           <button class="btn btn-primary" type="submit">Сохранить</button>
           <span class="subtle" id="brand-saved" aria-live="polite"></span>
+          ${active.id ? `<span class="spacer"></span><button class="btn btn-ghost" type="button" data-remove>${icon('trash')}<span>Удалить профиль</span></button>` : ''}
         </div>
       </form>
+      ${many ? '' : `<p class="subtle brand-more">Работаете с несколькими брендами? Сохраните этот профиль, и появится кнопка «Новый профиль».</p>`}
     </div>`;
   const form = document.getElementById('brand-form');
+  const values = () => Object.fromEntries(BRAND_FIELDS.map(([key]) => [key, form.elements[key].value.trim()]));
+  const dirty = () => BRAND_FIELDS.some(([key]) => values()[key] !== (active[key] || ''));
+  // Несохранённые правки не теряем: перед переключением профиль сохраняется
+  const keepEdits = () => {
+    if (!dirty()) return;
+    saveBrand(values());
+    toast(`Изменения в «${brandLabel(state.brand)}» сохранены`, { type: 'success' });
+  };
   form.addEventListener('submit', e => {
     e.preventDefault();
-    for (const [key] of BRAND_FIELDS) state.brand[key] = form.elements[key].value.trim();
-    save();
+    const v = values();
+    if (!brandFilled(v)) { toast('Заполните хотя бы название бренда'); form.elements.name.focus(); return; }
+    saveBrand(v);
     toast('Профиль бренда сохранён', { type: 'success' });
+    renderBrand(); // название на вкладке и кнопка «Удалить профиль»
     document.getElementById('brand-saved').textContent = 'Сохранено';
+  });
+  form.addEventListener('input', () => { document.getElementById('brand-saved').textContent = ''; });
+  main.querySelector('.brand-tabs')?.addEventListener('click', e => {
+    const tab = e.target.closest('[data-brand]');
+    if (tab && tab.dataset.brand !== active.id) { keepEdits(); switchBrand(tab.dataset.brand); renderBrand(); toast(`Активный профиль: ${brandLabel(state.brand)}`); }
+    if (e.target.closest('[data-new]')) {
+      keepEdits();
+      createBrand();
+      renderBrand();
+      document.getElementById('brand-form').elements.name.focus();
+    }
+  });
+  main.querySelector('[data-remove]')?.addEventListener('click', async () => {
+    const chats = state.chats.filter(c => c.brandId === active.id).length;
+    const ok = await confirmDialog('Удалить профиль?', `«${brandLabel(active)}» будет удалён.${chats ? ` Чаты, которые велись с этим профилем (${chats}), останутся и будут использовать активный профиль.` : ''}`);
+    if (!ok) return;
+    deleteBrand(active.id);
+    toast('Профиль удалён');
+    renderBrand();
   });
 }
 

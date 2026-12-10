@@ -1,5 +1,5 @@
 // Объединение данных двух устройств. Чистая функция без DOM — тестируется в Node (tests/merge.test.mjs).
-// Чаты и задачи: по id, побеждает более свежий updatedAt; удалённое (deleted) не возвращается,
+// Чаты, задачи и профили бренда (brands): по id, побеждает более свежий updatedAt; удалённое (deleted) не возвращается,
 // если после удаления запись не менялась. Профиль бренда и настройки — трёхсторонне: base — версия
 // последней синхронизации; что не менялось на одной стороне, берётся с другой. Без base — со стороны prefer.
 
@@ -39,6 +39,7 @@ export function mergeData(local, remote, prefer = 'local', base = null) {
     : { ...other.settings, ...main.settings };
   return {
     brand: { ...brand },
+    brands: pick(local.brands, remote.brands).sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '') || a.id.localeCompare(b.id)),
     settings: { ...settings },
     chats: pick(local.chats, remote.chats).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')),
     tasks: pick(local.tasks, remote.tasks),

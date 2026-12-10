@@ -52,3 +52,17 @@ test('профиль, изменённый только на другом уст
   assert.equal(m.brand.name, 'Зерно (с телефона)');
   assert.equal(m.settings.theme, 'light');
 });
+
+test('профили бренда объединяются по id, удалённый не возвращается', () => {
+  const b = (id, updatedAt, name) => ({ id, updatedAt, createdAt: '2026-11-01T00:00:00Z', name });
+  const local = doc({ brands: [b('a', '2026-12-01T10:00:00Z', 'Кофейня'), b('b', '2026-12-01T10:00:00Z', 'Салон')], deleted: { c: '2026-12-02T00:00:00Z' } });
+  const remote = doc({ brands: [b('a', '2026-12-01T12:00:00Z', 'Кофейня «Зерно»'), b('c', '2026-12-01T09:00:00Z', 'Старый')] });
+  const m = mergeData(local, remote);
+  assert.deepEqual(m.brands.map(x => x.id), ['a', 'b']);
+  assert.equal(m.brands.find(x => x.id === 'a').name, 'Кофейня «Зерно»');
+});
+
+test('без brands у одной стороны (старая версия) профили другой сохраняются', () => {
+  const m = mergeData(doc({ brands: [{ id: 'a', updatedAt: '2026-12-01T00:00:00Z', name: 'X' }] }), doc());
+  assert.equal(m.brands.length, 1);
+});

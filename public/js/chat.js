@@ -1,8 +1,9 @@
-// AI-чат: выбор направления и сценария, поток ответа (NDJSON), стоп, оценки, «В задачи».
-import { state, save, createChat, touchChat, deleteChat, uid, now, addTask } from './store.js';
+// AI-чат: выбор направления и сценария, поток ответа (NDJSON), стоп, оценки, «В задачи», экспорт.
+import { state, save, createChat, touchChat, deleteChat, uid, now, addTask, brandForChat, getBrand, brandLabel, switchBrand } from './store.js';
 import { esc, errorText, icon, applyColors, toast, openModal, confirmDialog, todayISO } from './ui.js';
 import { DIRECTIONS, directionById } from './directions.js';
 import { renderMarkdown, extractSteps } from './markdown.js';
+import { openExport } from './export.js';
 
 const MAX_MESSAGES = 40;
 const MAX_TOTAL = 60000;
@@ -46,6 +47,13 @@ async function renderModelPicker(slot) {
   });
 }
 
+/* ---------- Выбор профиля бренда: показываем, только когда профилей больше одного ---------- */
+function brandSelectHTML(id, selected) {
+  if (state.brands.length < 2) return '';
+  return `<label class="sr-only" for="${id}">Профиль бренда</label>
+    <select id="${id}" class="chat-dir chat-brand">${state.brands.map(b => `<option value="${esc(b.id)}"${b.id === selected ? ' selected' : ''}>${esc(brandLabel(b))}</option>`).join('')}</select>`;
+}
+
 /* ---------- Активные генерации живут вне экрана: можно уйти и вернуться ---------- */
 const active = new Map(); // chatId → { controller, message }
 let mounted = null;       // { chat, root } — открытый сейчас чат
@@ -79,7 +87,7 @@ async function generate(chat) {
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-pilot': '1' },
-      body: JSON.stringify({ direction: chat.direction, brand: state.brand, messages: history, model: state.settings.aiModel }),
+      body: JSON.stringify({ direction: chat.direction, brand: brandForChat(chat), messages: history, model: state.settings.aiModel }),
       signal: controller.signal,
     });
     if (!res.ok || !res.body) {
@@ -142,6 +150,7 @@ function messageHTML(chat, m, isLast) {
       ${m.error ? `<p class="msg-err">${esc(m.error)}</p>` : ''}
       ${m.pending ? '' : `<div class="msg-actions">
         ${m.content ? `<button class="btn btn-icon btn-act" data-act="copy" title="Копировать" aria-label="Копировать">${icon('copy')}</button>` : ''}
+        ${m.content ? `<button class="btn btn-icon btn-act" data-act="export" title="Экспорт: PDF, Word, Google Docs" aria-label="Экспорт ответа">${icon('share')}</button>` : ''}
         ${isLast ? `<button class="btn btn-icon btn-act" data-act="retry" title="Повторить" aria-label="Повторить">${icon('retry')}</button>` : ''}
         ${m.content ? `<button class="btn btn-icon btn-act" data-act="up" aria-pressed="${m.rating === 'up'}" title="Полезно" aria-label="Полезно">${icon('up')}</button>
         <button class="btn btn-icon btn-act" data-act="down" aria-pressed="${m.rating === 'down'}" title="Не полезно" aria-label="Не полезно">${icon('down')}</button>
@@ -236,6 +245,7 @@ export function renderChatHome(main, query) {
       <header class="page-head"><div>
         <h1>О чём <span class="accent-word">подумаем</span> сегодня?</h1>
         <p class="muted">Выберите направление — ассистент переключится в режим профильного эксперта.</p>
+        ${state.brands.length > 1 ? `<p class="subtle chat-home-brand">Бренд: ${brandSelectHTML('home-brand', state.brand.id)}</p>` : ''}
       </div></header>
       <div data-banner></div>
       <div class="dir-picker" role="radiogroup" aria-label="Направление">
@@ -257,6 +267,10 @@ export function renderChatHome(main, query) {
     main.querySelector('[data-dir-title]').innerHTML = `Сценарии: <span class="accent-word">${esc(d.name)}</span>`;
     scen.innerHTML = d.scenarios.map((s, i) => `<button type="button" class="card card-interactive scenario" data-i="${i}"><b>${esc(s.title)}</b><small>${esc(s.template)}</small></button>`).join('');
   }
+  main.querySelector('#home-brand')?.addEventListener('change', e => {
+    switchBrand(e.target.value);
+    toast(`Активный профиль: ${brandLabel(state.brand)}`);
+  });
   main.querySelector('.dir-picker').addEventListener('click', e => {
     const b = e.target.closest('.dir-chip');
     if (b) show(directionById(b.dataset.dir));
@@ -292,6 +306,7 @@ export function renderChat(main, chat) {
           <label class="sr-only" for="chat-dir">Направление</label>
           <div class="chat-selects">
             <select id="chat-dir" class="chat-dir">${DIRECTIONS.map(x => `<option value="${x.id}"${x.id === d.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
+            ${brandSelectHTML('chat-brand', getBrand(chat.brandId) ? chat.brandId : state.brand.id)}
             <span data-model-slot></span>
           </div>
         </div>
@@ -324,6 +339,11 @@ export function renderChat(main, chat) {
     touchChat(chat);
     toast(`Направление: ${nd.name}`);
   });
+  main.querySelector('#chat-brand')?.addEventListener('change', e => {
+    chat.brandId = e.target.value;
+    touchChat(chat);
+    toast(`Чат ведётся для «${brandLabel(getBrand(chat.brandId))}»`);
+  });
   renderModelPicker(main.querySelector('[data-model-slot]'));
   main.querySelector('[data-rename]').addEventListener('click', () => renameChat(chat));
   main.querySelector('[data-delete]').addEventListener('click', async () => {
@@ -343,6 +363,7 @@ export function renderChat(main, chat) {
     if (act === 'up' || act === 'down') { m.rating = m.rating === act ? undefined : act; chat.updatedAt = now(); save(); refresh(chat); }
     if (act === 'retry') { chat.messages = chat.messages.filter(x => x !== m); save(); generate(chat); }
     if (act === 'tasks') openStepsToTasks(chat, m);
+    if (act === 'export') openExport({ title: chat.title, direction: directionById(chat.direction).name, createdAt: m.createdAt, content: m.content });
   });
 
   refresh(chat);
@@ -387,6 +408,12 @@ function openStepsToTasks(chat, message) {
     body: `
       <p class="muted">Снимите отметку с лишних пунктов. Задачи получат направление «${esc(directionById(chat.direction).name)}» и ссылку на этот чат.</p>
       <ul class="step-list">${steps.map((s, i) => `<li><label class="check"><input type="checkbox" name="s${i}" checked><span>${esc(s)}</span></label></li>`).join('')}</ul>
+      <fieldset class="segmented-field">
+        <legend class="sr-only">Как добавить</legend>
+        <label class="check"><input type="radio" name="mode" value="many" checked><span>Отдельными задачами</span></label>
+        <label class="check"><input type="radio" name="mode" value="one"><span>Одной задачей с подзадачами</span></label>
+      </fieldset>
+      <label class="field" data-one-title hidden><span>Название задачи</span><input class="input" name="title" maxlength="200" value="${esc(chat.title)}"></label>
       <div class="form-row">
         <label class="field"><span>Приоритет</span><select class="select" name="priority"><option value="high">Высокий</option><option value="medium" selected>Средний</option><option value="low">Низкий</option></select></label>
         <label class="field"><span>Срок</span><input class="input" type="date" name="due" min="${todayISO()}"></label>
@@ -394,9 +421,11 @@ function openStepsToTasks(chat, message) {
     footer: '<button class="btn btn-ghost" data-close>Отмена</button><button class="btn btn-primary" data-ok>Добавить</button>',
     onMount(modal, close) {
       const ok = modal.querySelector('[data-ok]');
+      const one = () => modal.querySelector('[name="mode"]:checked').value === 'one';
       const sync = () => {
         const n = steps.filter((_, i) => modal.querySelector(`[name="s${i}"]`).checked).length;
-        ok.textContent = n ? `Добавить ${n}` : 'Добавить';
+        modal.querySelector('[data-one-title]').hidden = !one();
+        ok.textContent = !n ? 'Добавить' : one() ? `Добавить задачу · ${n}` : `Добавить ${n}`;
         ok.disabled = !n;
       };
       modal.addEventListener('change', sync);
@@ -405,9 +434,18 @@ function openStepsToTasks(chat, message) {
         const priority = modal.querySelector('[name="priority"]').value;
         const dueDate = modal.querySelector('[name="due"]').value || undefined;
         const picked = steps.filter((_, i) => modal.querySelector(`[name="s${i}"]`).checked);
-        picked.slice().reverse().forEach(title => addTask({ title, direction: chat.direction, priority, dueDate, source: { chatId: chat.id, messageId: message.id } }));
+        const source = { chatId: chat.id, messageId: message.id };
+        const open = { type: 'success', action: 'Открыть', onAction: () => { location.hash = '#/tasks'; } };
+        if (one()) {
+          const title = modal.querySelector('[name="title"]').value.trim() || chat.title;
+          addTask({ title, direction: chat.direction, priority, dueDate, source, subtasks: picked.map(t => ({ id: uid(), title: t, done: false })) });
+          close();
+          toast(`Добавлена задача с подзадачами: ${picked.length}`, open);
+          return;
+        }
+        picked.slice().reverse().forEach(title => addTask({ title, direction: chat.direction, priority, dueDate, source }));
         close();
-        toast(`Добавлено задач: ${picked.length}`, { type: 'success', action: 'Открыть', onAction: () => { location.hash = '#/tasks'; } });
+        toast(`Добавлено задач: ${picked.length}`, open);
       });
     },
   });

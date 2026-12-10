@@ -1,5 +1,5 @@
-// To do list: список с группами по срокам и канбан-доска, фильтры в URL, редактор задачи.
-import { state, save, addTask, updateTask, removeTask, restoreTask, getChat } from './store.js';
+// To do list: список с группами по срокам и канбан-доска, фильтры в URL, редактор задачи с подзадачами.
+import { state, save, addTask, updateTask, removeTask, restoreTask, getChat, uid } from './store.js';
 import { esc, icon, applyColors, toast, openModal, daysFromToday, formatDue, todayISO } from './ui.js';
 import { DIRECTIONS, directionById } from './directions.js';
 
@@ -10,6 +10,15 @@ const STATUSES = [
 ];
 const PRIORITIES = { high: 'Высокий', medium: 'Средний', low: 'Низкий' };
 const PRIORITY_ORDER = { high: 0, medium: 1, low: 2 };
+const MAX_SUBTASKS = 30;
+
+// «2/5» — сколько подзадач выполнено
+function subtaskBadge(t) {
+  const list = t.subtasks || [];
+  if (!list.length) return '';
+  const done = list.filter(x => x.done).length;
+  return `<span class="badge badge-sub${done === list.length ? ' is-full' : ''}" title="Подзадачи: выполнено ${done} из ${list.length}">${icon('tasks')}${done}/${list.length}</span>`;
+}
 
 /* ---------- Строка задачи (используется и на экране «Сегодня») ---------- */
 export function taskRow(t) {
@@ -25,6 +34,7 @@ export function taskRow(t) {
         <span class="dot dot-${t.priority}" title="Приоритет: ${PRIORITIES[t.priority]}"></span>
         <span class="badge badge-dir" data-color="${d.color}">${esc(d.name)}</span>
         ${t.status === 'doing' ? '<span class="badge">В работе</span>' : ''}
+        ${subtaskBadge(t)}
         ${t.dueDate ? `<span class="due${overdue ? ' overdue' : ''}">${formatDue(t.dueDate)}</span>` : ''}
       </span>
     </button>
@@ -66,6 +76,15 @@ export function openTaskEditor(task, onSave, defaults = {}) {
     body: `
       <label class="field"><span>Название</span><input class="input" name="title" maxlength="200" value="${esc(t.title)}" autofocus required></label>
       <label class="field"><span>Описание</span><textarea class="textarea" name="description" maxlength="2000">${esc(t.description || '')}</textarea></label>
+      <fieldset class="subtasks">
+        <legend><span>Подзадачи</span> <span class="subtle" data-sub-count></span></legend>
+        <ul class="sub-list" data-sub-list></ul>
+        <div class="sub-add">
+          <label class="sr-only" for="sub-new">Новая подзадача</label>
+          <input id="sub-new" class="input" maxlength="200" placeholder="Добавить подзадачу" autocomplete="off" enterkeyhint="done">
+          <button class="btn btn-soft btn-sm" type="button" data-sub-add>${icon('plus')}<span>Добавить</span></button>
+        </div>
+      </fieldset>
       <div class="form-row">
         <label class="field"><span>Направление</span><select class="select" name="direction">${DIRECTIONS.map(d => `<option value="${d.id}"${d.id === t.direction ? ' selected' : ''}>${esc(d.name)}</option>`).join('')}</select></label>
         <label class="field"><span>Статус</span><select class="select" name="status">${STATUSES.map(s => `<option value="${s.id}"${s.id === t.status ? ' selected' : ''}>${s.name}</option>`).join('')}</select></label>
@@ -79,13 +98,55 @@ export function openTaskEditor(task, onSave, defaults = {}) {
       <button class="btn btn-ghost" data-close>Отмена</button><button class="btn btn-primary" data-ok>${task ? 'Сохранить' : 'Создать'}</button>`,
     onMount(modal, close) {
       const f = name => modal.querySelector(`[name="${name}"]`);
+      // Подзадачи правим в копии: «Отмена» не должна ничего менять
+      const subs = (t.subtasks || []).map(x => ({ ...x }));
+      const list = modal.querySelector('[data-sub-list]');
+      const input = modal.querySelector('#sub-new');
+      const addBtn = modal.querySelector('[data-sub-add]');
+      const drawSubs = () => {
+        const done = subs.filter(x => x.done).length;
+        modal.querySelector('[data-sub-count]').textContent = subs.length ? `${done} из ${subs.length}` : '';
+        list.innerHTML = subs.map((x, i) => `<li class="sub${x.done ? ' is-done' : ''}" data-i="${i}">
+          <label class="check"><input type="checkbox" data-sub-toggle ${x.done ? 'checked' : ''}><span>${esc(x.title)}</span></label>
+          <button class="btn btn-icon" type="button" data-sub-del aria-label="Удалить подзадачу «${esc(x.title)}»">${icon('close')}</button></li>`).join('');
+        const full = subs.length >= MAX_SUBTASKS;
+        input.disabled = addBtn.disabled = full;
+        input.placeholder = full ? `Не больше ${MAX_SUBTASKS} подзадач` : 'Добавить подзадачу';
+      };
+      const addSub = () => {
+        const title = input.value.trim();
+        if (!title || subs.length >= MAX_SUBTASKS) return input.focus();
+        subs.push({ id: uid(), title, done: false });
+        input.value = '';
+        drawSubs();
+        input.focus();
+      };
+      addBtn.addEventListener('click', addSub);
+      input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addSub(); } });
+      list.addEventListener('change', e => {
+        if (!e.target.closest('[data-sub-toggle]')) return;
+        subs[+e.target.closest('[data-i]').dataset.i].done = e.target.checked;
+        drawSubs();
+      });
+      list.addEventListener('click', e => {
+        const del = e.target.closest('[data-sub-del]');
+        if (!del) return;
+        subs.splice(+del.closest('[data-i]').dataset.i, 1);
+        drawSubs();
+        input.focus();
+      });
+      drawSubs();
       const ok = () => {
         const title = f('title').value.trim();
         if (!title) { modal.querySelector('[data-error]').hidden = false; f('title').focus(); return; }
         const fields = {
           title, description: f('description').value.trim() || undefined, direction: f('direction').value,
           status: f('status').value, priority: f('priority').value, dueDate: f('dueDate').value || undefined,
+          subtasks: subs.length ? subs : undefined,
         };
+        // Текст, набранный в поле, но не добавленный кнопкой, тоже сохраняем
+        const pending = input.value.trim();
+        if (pending && subs.length < MAX_SUBTASKS) fields.subtasks = [...subs, { id: uid(), title: pending, done: false }];
         if (task) updateTask(task.id, fields); else addTask(fields);
         close();
         onSave();
@@ -119,7 +180,7 @@ function filtered(f) {
     if (f.due === 'overdue' && bucket(t) !== 'overdue') return false;
     if (f.due === 'today' && !['overdue', 'today'].includes(bucket(t))) return false;
     if (f.due === 'week' && !['overdue', 'today', 'week'].includes(bucket(t))) return false;
-    if (q && !`${t.title} ${t.description || ''}`.toLowerCase().includes(q)) return false;
+    if (q && !`${t.title} ${t.description || ''} ${(t.subtasks || []).map(x => x.title).join(' ')}`.toLowerCase().includes(q)) return false;
     return true;
   });
 }
@@ -221,6 +282,7 @@ function boardHTML(list) {
           <div class="task-meta">
             <span class="dot dot-${t.priority}" title="Приоритет: ${PRIORITIES[t.priority]}"></span>
             <span class="badge badge-dir" data-color="${d.color}">${esc(d.name)}</span>
+            ${subtaskBadge(t)}
             ${t.dueDate ? `<span class="due${t.status !== 'done' && days < 0 ? ' overdue' : ''}">${formatDue(t.dueDate)}</span>` : ''}
           </div>
           <label class="kcard-move"><span class="sr-only">Переместить в</span>
