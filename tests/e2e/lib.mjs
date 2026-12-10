@@ -29,7 +29,10 @@ export async function step(page, name, fn) {
     const note = await fn();
     results.push(`ок        | ${name}${note ? ` — ${String(note).replace(/\s+/g, ' ')}` : ''}`);
   } catch (e) {
-    results.push(`НЕ ПРОШЁЛ | ${name} — ${String(e.message).split('\n')[0].slice(0, 220)}`);
+    // Первая строка ошибки и, если есть, локатор из журнала Playwright: видно, какой элемент не нашёлся
+    const lines = String(e.message).split('\n');
+    const where = lines.find(l => /waiting for (locator|getBy)/.test(l))?.trim();
+    results.push(`НЕ ПРОШЁЛ | ${name} — ${lines[0].slice(0, 220)}${where ? ` [${where.slice(0, 160)}]` : ''}`);
   }
   await page.screenshot({ path: `${OUT}/${String(++shot).padStart(2, '0')}.png` }).catch(() => {});
 }

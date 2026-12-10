@@ -303,5 +303,15 @@ await s('Аккаунт: удаление через окно аккаунта',
   expect(!me.user, 'аккаунт остался');
 });
 
+// Страховка: если сценарий удаления не прошёл, удаляем тестовый аккаунт напрямую через API
+const leftover = await page.evaluate(async ({ email, password }) => {
+  const h = { 'content-type': 'application/json', 'x-pilot': '1' };
+  const post = data => fetch('/api/account', { method: 'POST', headers: h, body: JSON.stringify(data) });
+  if (!(await fetch('/api/account').then(r => r.json())).user) await post({ action: 'login', email, password });
+  if (!(await fetch('/api/account').then(r => r.json())).user) return 'нет';
+  return (await post({ action: 'delete', password })).ok ? 'удалён страховкой' : 'НЕ УДАЛЁН';
+}, { email, password }).catch(e => `ошибка: ${e.message}`);
+if (leftover !== 'нет') console.log(`Тестовый аккаунт ${email}: ${leftover}`);
+
 await browser.close();
 process.exitCode = report('Основные сценарии (телефон)') ? 0 : 1;
