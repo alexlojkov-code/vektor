@@ -48,6 +48,43 @@ await s('Кнопка «Начать бесплатно» ведёт в прил
   await page.waitForTimeout(800);
 });
 
+/* ---------- Онбординг: ответ AI подменяется, лимит не тратится ---------- */
+await s('Онбординг: 3 шага заполняют профиль и открывают чат', async () => {
+  expect((await page.locator('.onboarding h1').innerText()).includes('бизнесе'), 'онбординга нет');
+  await page.locator('.onboarding button[type=submit]').click();
+  expect((await toastText()).includes('сферу'), 'нет подсказки о пустом шаге');
+  await page.locator('[data-niche="Кафе и рестораны"]').click();
+  await page.locator('.onboarding [name=name]').fill('Кофейня «Старт»');
+  await page.locator('.onboarding [name=geo]').fill('Самарканд');
+  await page.locator('.onboarding button[type=submit]').click();
+  await page.locator('[data-goal=content]').click();
+  await page.locator('[data-budget="5–20 млн сум в месяц"]').click();
+  await page.locator('.onboarding button[type=submit]').click();
+  const prompt = await page.locator('.onboarding [name=prompt]').inputValue();
+  expect(prompt.includes('Instagram и Telegram'), prompt);
+  expect((await page.locator('.onb-summary').innerText()).includes('Самарканд'), 'нет сводки');
+  // Запрос к AI идёт через сервис-воркер, page.route его не видит — подменяем fetch в странице
+  await page.evaluate(() => {
+    const real = window.fetch;
+    window.fetch = (url, opts) => {
+      if (!String(url).includes('/api/chat')) return real(url, opts);
+      window.__sent = JSON.parse(opts.body);
+      window.fetch = real;
+      const body = '{"type":"start"}\n{"type":"delta","text":"## План\\n- Пост 1"}\n{"type":"done","stopReason":"end_turn"}\n';
+      return Promise.resolve(new Response(body, { status: 200, headers: { 'Content-Type': 'application/x-ndjson' } }));
+    };
+  });
+  await page.locator('.onboarding button[type=submit]').click();
+  await page.waitForURL(/#\/chat\//);
+  await page.waitForTimeout(800);
+  const sent = await page.evaluate(() => window.__sent);
+  const st = await state();
+  expect(sent?.direction === 'smm' && sent.brand.geo === 'Самарканд' && sent.brand.budget.startsWith('5–20'), JSON.stringify(sent?.brand));
+  expect(st.settings.onboarded && st.brand.product === 'Кафе и рестораны', JSON.stringify(st.brand));
+  await gotoApp('#/today');
+  expect((await page.locator('h1').innerText()).includes('Старт'), 'онбординг показан повторно');
+});
+
 /* ---------- Сегодня, установка, профиль бренда, меню ---------- */
 await s('«Сегодня»: плашка установки и подсказка для iPhone', async () => {
   const card = page.locator('#install-card');

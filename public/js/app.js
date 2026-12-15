@@ -7,6 +7,7 @@ import { renderTasks, taskRow, bindTaskRows, openTaskEditor } from './tasks.js';
 import { renderCalcCatalog, renderMetric, renderFunnel } from './calc.js';
 import { setCurrency } from './metrics.js';
 import { initAccount } from './account.js';
+import { needsOnboarding, renderOnboarding } from './onboarding.js';
 import { canInstall, install, onInstallChange, installHintDismissed, dismissInstallHint } from './pwa.js';
 
 const main = document.getElementById('main');
@@ -149,6 +150,7 @@ function greeting() {
 }
 
 function renderToday() {
+  if (needsOnboarding()) { renderOnboarding(main, renderToday); return; }
   const due = state.tasks
     .filter(t => t.status !== 'done' && t.dueDate && daysFromToday(t.dueDate) <= 0)
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
