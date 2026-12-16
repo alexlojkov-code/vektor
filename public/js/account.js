@@ -12,7 +12,7 @@ const STATUS = {
   offline: 'Нет связи — данные сохранены на устройстве', error: 'Ошибка синхронизации',
 };
 
-export const account = { enabled: false, user: null, status: 'idle', syncedAt: null };
+export const account = { enabled: false, mail: false, user: null, status: 'idle', syncedAt: null };
 let meta = readMeta();
 let lastSynced = ''; // снимок, совпадающий с сервером: одинаковые данные повторно не отправляем
 let busy = false, again = false, timer = 0, onRemote = () => {};
@@ -159,11 +159,18 @@ export async function initAccount(onRemoteChange) {
   try {
     const r = await api('/api/account');
     account.enabled = !!r.body.enabled;
+    account.mail = !!r.body.mail;
     account.user = r.body.user || null;
   } catch {
     account.enabled = false;
   }
   renderAccountButton();
+  // Ссылка из письма: #/reset?token=… — токен сразу убираем из адреса и истории
+  const reset = location.hash.match(/^#\/reset\?token=([\w-]+)/);
+  if (reset) {
+    history.replaceState(null, '', `${location.pathname}#/today`);
+    if (account.enabled) openNewPassword(reset[1]);
+  }
   if (account.user) {
     if (meta.email !== account.user.email) await signedIn(account.user);
     else pull();
@@ -195,6 +202,10 @@ const FORMS = {
     title: 'Регистрация', submit: 'Создать аккаунт',
     fields: [['email', 'Почта', 'email', 'email'], ['password', 'Пароль, минимум 8 символов', 'password', 'new-password']],
   },
+  forgot: {
+    title: 'Сброс пароля', submit: 'Отправить ссылку',
+    fields: [['email', 'Почта', 'email', 'email']],
+  },
   reset: {
     title: 'Новый пароль', submit: 'Сменить пароль',
     fields: [['email', 'Почта', 'email', 'email'], ['recoveryCode', 'Код восстановления', 'text', 'off'], ['password', 'Новый пароль', 'password', 'new-password']],
@@ -205,9 +216,10 @@ function openAuth(mode) {
   const f = FORMS[mode];
   const local = state.chats.length + state.tasks.length;
   openModal({
-    title: mode === 'reset' ? 'Восстановление доступа' : 'Аккаунт Вектора',
+    title: mode === 'reset' || mode === 'forgot' ? 'Восстановление доступа' : 'Аккаунт Вектора',
     body: `
-      ${mode === 'reset' ? '<p class="muted">Введите код восстановления, который вы сохранили при регистрации.</p>' : `
+      ${mode === 'forgot' ? '<p class="muted">Пришлём на почту ссылку, по которой можно задать новый пароль.</p>'
+        : mode === 'reset' ? '<p class="muted">Введите код восстановления, который вы сохранили при регистрации.</p>' : `
       <div class="segmented auth-tabs" role="group" aria-label="Вход или регистрация">
         <button type="button" data-mode="login" aria-pressed="${mode === 'login'}">Вход</button>
         <button type="button" data-mode="register" aria-pressed="${mode === 'register'}">Регистрация</button>
@@ -217,8 +229,9 @@ function openAuth(mode) {
           <input class="input" name="${name}" type="${type}" autocomplete="${ac}"${type === 'email' ? ' inputmode="email" spellcheck="false"' : ''}${name === 'recoveryCode' ? ' placeholder="XXXX-XXXX-XXXX-XXXX" spellcheck="false"' : ''}${i === 0 ? ' autofocus' : ''} required></label>`).join('')}
         <p class="form-error" role="alert" hidden></p>
         <button class="btn btn-primary" type="submit">${f.submit}</button>
-        ${mode === 'login' ? '<button class="btn-link" type="button" data-mode="reset">Забыли пароль?</button>' : ''}
-        ${mode === 'reset' ? '<button class="btn-link" type="button" data-mode="login">Вспомнил пароль</button>' : ''}
+        ${mode === 'login' ? `<button class="btn-link" type="button" data-mode="${account.mail ? 'forgot' : 'reset'}">Забыли пароль?</button>` : ''}
+        ${mode === 'forgot' ? '<button class="btn-link" type="button" data-mode="reset">У меня есть код восстановления</button>' : ''}
+        ${mode === 'reset' || mode === 'forgot' ? '<button class="btn-link" type="button" data-mode="login">Вспомнил пароль</button>' : ''}
       </form>
       <p class="subtle">Входя или регистрируясь, вы соглашаетесь с <a href="terms.html" target="_blank" rel="noopener">условиями использования</a> и <a href="privacy.html" target="_blank" rel="noopener">политикой конфиденциальности</a>.</p>
       <p class="subtle">${local ? `Чаты (${state.chats.length}), задачи (${state.tasks.length}) и профиль бренда с этого устройства сохранятся в аккаунте.` : 'Чаты, задачи и профиль бренда будут доступны на всех ваших устройствах.'}</p>`,
@@ -240,6 +253,13 @@ function openAuth(mode) {
         try {
           const r = await api('/api/account', { method: 'POST', data: { action: mode, ...data } });
           if (!r.ok) throw new Error(r.body.detail || 'Не получилось, попробуйте ещё раз');
+          if (mode === 'forgot') {
+            form.innerHTML = `<div class="mail-sent" role="status">${icon('send')}<div><b>Проверьте почту</b>
+              <p class="muted">Если аккаунт с адресом ${esc(data.email)} есть, мы отправили письмо со ссылкой. Она действует 1 час. Письма нет через пару минут — загляните в «Спам».</p></div></div>
+              <button class="btn btn-soft" type="button" data-close>Понятно</button>`;
+            form.querySelector('[data-close]').addEventListener('click', close);
+            return;
+          }
           close();
           await signedIn(r.body.user);
           if (r.body.recoveryCode) showRecoveryCode(r.body.recoveryCode, mode === 'register');
@@ -255,11 +275,56 @@ function openAuth(mode) {
   });
 }
 
+// Окно по ссылке из письма: только новый пароль
+function openNewPassword(token) {
+  openModal({
+    title: 'Новый пароль',
+    body: `
+      <form class="auth-form" novalidate>
+        <p class="muted">Придумайте новый пароль. После смены на других устройствах нужно будет войти заново.</p>
+        <label class="field"><span>Новый пароль, минимум 8 символов</span>
+          <input class="input" name="password" type="password" autocomplete="new-password" minlength="8" autofocus required></label>
+        <p class="form-error" role="alert" hidden></p>
+        <button class="btn btn-primary" type="submit">Сохранить пароль</button>
+      </form>`,
+    onMount(modal, close) {
+      const form = modal.querySelector('form');
+      const error = form.querySelector('.form-error');
+      const submit = form.querySelector('[type="submit"]');
+      form.addEventListener('submit', async e => {
+        e.preventDefault();
+        error.hidden = true;
+        submit.disabled = true;
+        submit.textContent = 'Подождите…';
+        try {
+          const r = await api('/api/account', { method: 'POST', data: { action: 'resetLink', token, password: form.elements.password.value } });
+          if (!r.ok) {
+            if (r.body.code === 'LINK_EXPIRED') {
+              form.innerHTML = `<p class="muted">${esc(r.body.detail)}</p><button class="btn btn-primary" type="button" data-again>Запросить новую ссылку</button>`;
+              form.querySelector('[data-again]').addEventListener('click', () => { close(); openAuth('forgot'); });
+              return;
+            }
+            throw new Error(r.body.detail || 'Не получилось, попробуйте ещё раз');
+          }
+          close();
+          await signedIn(r.body.user);
+          toast('Пароль изменён — вы вошли', { type: 'success' });
+        } catch (err) {
+          error.textContent = errorText(err);
+          error.hidden = false;
+          submit.disabled = false;
+          submit.textContent = 'Сохранить пароль';
+        }
+      });
+    },
+  });
+}
+
 function showRecoveryCode(code, isNew) {
   openModal({
     title: 'Сохраните код восстановления',
     body: `
-      <p class="muted">${isNew ? 'Аккаунт создан.' : 'Пароль изменён, на других устройствах нужно войти заново.'} Если забудете пароль, войти можно будет только с этим кодом: писем на почту мы не отправляем.</p>
+      <p class="muted">${isNew ? 'Аккаунт создан.' : 'Пароль изменён, на других устройствах нужно войти заново.'} ${account.mail ? 'Если забудете пароль, восстановить доступ можно по ссылке на почту или по этому коду — например, если нет доступа к почте.' : 'Если забудете пароль, войти можно будет только с этим кодом: писем на почту мы не отправляем.'}</p>
       <div class="recovery-code"><code>${esc(code)}</code>
         <button class="btn btn-soft btn-sm" type="button" data-copy>${icon('copy')}<span>Скопировать</span></button></div>
       <p class="subtle">Код одноразовый: после восстановления выдадим новый.</p>`,

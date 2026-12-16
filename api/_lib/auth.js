@@ -1,4 +1,4 @@
-/* Аккаунты: пароль (scrypt), сессия в httpOnly-cookie, код восстановления вместо письма на почту.
+/* Аккаунты: пароль (scrypt), сессия в httpOnly-cookie; восстановление по коду или по ссылке из письма (api/_lib/mail.js).
    Ключи в хранилище:
    user:email:<email> → id · user:<id> → профиль · sess:<sha256(токена)> → "<id>:<версия>" · data:<id> → данные */
 import { scrypt, randomBytes, createHash, timingSafeEqual, randomUUID } from 'node:crypto';

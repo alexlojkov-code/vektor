@@ -551,3 +551,6 @@ main { outline: none; }
 .file-chip.is-loading small { animation: none; }
 @media (prefers-reduced-motion: no-preference) { .file-chip.is-loading { animation: sync-pulse .8s ease-in-out infinite alternate; } }
 .msg-user { display: grid; justify-items: end; gap: 6px; }
+.mail-sent { display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; border-radius: var(--r-md); background: var(--accent-soft); }
+.mail-sent > svg { width: 22px; height: 22px; flex: none; color: var(--accent); margin-top: 2px; }
+.mail-sent p { margin: 4px 0 0; }
