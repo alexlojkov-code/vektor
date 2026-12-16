@@ -18,6 +18,7 @@ function validData(d) {
     && validList(d.chats, c => validList(c.messages))
     && validList(d.tasks)
     && (d.brands === undefined || validList(d.brands))
+    && (d.scenarios === undefined || validList(d.scenarios))
     && (d.brand === undefined || isObject(d.brand))
     && (d.settings === undefined || isObject(d.settings))
     && (d.deleted === undefined || (isObject(d.deleted) && Object.keys(d.deleted).length <= MAX_ITEMS));
@@ -40,15 +41,18 @@ export default route(['GET', 'PUT'], async (req, res) => {
   const d = b.data;
   if (baseRev === null || !validData(d)) return problem(res, 400, 'INVALID_INPUT', 'Неверный формат данных');
   // Старая версия приложения (до профилей бренда) не присылает brands — не теряем сохранённые
-  let brands = d.brands;
-  if (brands === undefined) {
+  // То же со сценариями калькулятора (появились позже профилей)
+  let { brands, scenarios } = d;
+  if (brands === undefined || scenarios === undefined) {
     const prev = await db.get(key);
-    brands = (prev && JSON.parse(prev).data?.brands) || [];
+    const old = (prev && JSON.parse(prev).data) || {};
+    brands ??= old.brands || [];
+    scenarios ??= old.scenarios || [];
   }
   const doc = {
     rev: baseRev + 1,
     updatedAt: new Date().toISOString(),
-    data: { brand: d.brand || {}, brands, chats: d.chats, tasks: d.tasks, settings: d.settings || {}, deleted: d.deleted || {} },
+    data: { brand: d.brand || {}, brands, scenarios, chats: d.chats, tasks: d.tasks, settings: d.settings || {}, deleted: d.deleted || {} },
   };
   const value = JSON.stringify(doc);
   if (Buffer.byteLength(value) > MAX_BYTES) {

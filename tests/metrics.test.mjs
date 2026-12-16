@@ -116,3 +116,22 @@ test('шаги для задач: список через русское тир�
   assert.deepEqual(extractSteps(answer), ['6 млн сум: посевы в Telegram', '3 млн сум: дегустация']);
   assert.ok(renderMarkdown(answer).includes('<ul><li>6 млн сум'));
 });
+
+test('обратный расчёт: бюджет под цель и круговая проверка', async () => {
+  const { computeReverse, computeFunnel } = await import('../public/js/metrics.js');
+  const base = { cpm: 15000, ctr: 1, cr1: 5, cr2: 20, aov: 350000, margin: 50 };
+  // 100 заявок: 100 / 5 % = 2000 кликов / 1 % = 200 000 показов → 3 млн сум
+  const leads = computeReverse({ ...base, goal: 'leads', target: 100 });
+  assert.ok(Math.abs(leads.budget - 3000000) < 1e-6);
+  assert.ok(Math.abs(leads.leads - 100) < 1e-9);
+  const sales = computeReverse({ ...base, goal: 'sales', target: 20 });
+  assert.ok(Math.abs(sales.budget - 3000000) < 1e-6);
+  const revenue = computeReverse({ ...base, goal: 'revenue', target: 7000000 });
+  assert.ok(Math.abs(revenue.sales - 20) < 1e-9);
+  // Прямой расчёт на найденный бюджет даёт ту же цель
+  assert.ok(Math.abs(computeFunnel({ ...base, budget: revenue.budget }).revenue - 7000000) < 1e-3);
+  // Ноль и пустые поля — без NaN
+  assert.equal(computeReverse({ ...base, goal: 'leads', target: 0 }), null);
+  assert.equal(computeReverse({ ...base, goal: 'sales', target: 10, cr2: 0 }), null);
+  assert.equal(computeReverse({ ...base, goal: 'leads', target: 10, ctr: null }), null);
+});

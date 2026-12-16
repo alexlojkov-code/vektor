@@ -66,3 +66,11 @@ test('без brands у одной стороны (старая версия) п�
   const m = mergeData(doc({ brands: [{ id: 'a', updatedAt: '2026-12-01T00:00:00Z', name: 'X' }] }), doc());
   assert.equal(m.brands.length, 1);
 });
+
+test('сценарии калькулятора: объединяются по id, удалённые не возвращаются', () => {
+  const sc = (id, at) => ({ id, name: id, createdAt: at, updatedAt: at, inputs: {} });
+  const local = { brand: {}, brands: [], scenarios: [sc('a', '2026-12-16T10:00:00Z')], chats: [], tasks: [], settings: {}, deleted: { c: '2026-12-16T12:00:00Z' } };
+  const remote = { brand: {}, brands: [], scenarios: [sc('b', '2026-12-16T11:00:00Z'), sc('c', '2026-12-16T09:00:00Z')], chats: [], tasks: [], settings: {}, deleted: {} };
+  const m = mergeData(local, remote);
+  assert.deepEqual(m.scenarios.map(x => x.id), ['b', 'a']);
+});

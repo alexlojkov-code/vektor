@@ -445,3 +445,26 @@ export function computeFunnel(v) {
     bottleneck: ratio(weakest) < 1 ? { key: weakest, name: STAGE_NAMES[weakest], value: v[weakest], benchmark: FUNNEL_BENCHMARKS[weakest] } : null,
   };
 }
+
+/* ---------- обратный расчёт: цель → нужный бюджет ---------- */
+export const REVERSE_GOALS = [
+  { id: 'leads', label: 'Заявки', unit: 'шт' },
+  { id: 'sales', label: 'Продажи', unit: 'шт' },
+  { id: 'revenue', label: 'Выручка', unit: MONEY },
+];
+
+// v: target, goal, cpm, ctr, cr1, cr2, aov, margin. Возвращает бюджет и полную воронку на этот бюджет.
+export function computeReverse(v) {
+  const goal = REVERSE_GOALS.some(g => g.id === v.goal) ? v.goal : 'leads';
+  const rest = ['cpm', 'ctr', 'cr1', 'cr2', 'aov', 'margin'];
+  if (!has(v.target) || !rest.every(k => has(v[k]))) return null;
+  if (v.target <= 0 || v.cpm <= 0 || v.ctr <= 0 || v.cr1 <= 0) return null;
+  if (goal !== 'leads' && v.cr2 <= 0) return null;
+  if (goal === 'revenue' && v.aov <= 0) return null;
+  const sales = goal === 'revenue' ? v.target / v.aov : goal === 'sales' ? v.target : null;
+  const leads = sales === null ? v.target : sales / (v.cr2 / 100);
+  const impressions = leads / (v.cr1 / 100) / (v.ctr / 100);
+  const budget = impressions / 1000 * v.cpm;
+  const funnel = computeFunnel({ ...v, budget });
+  return funnel && { ...funnel, budget, goal };
+}

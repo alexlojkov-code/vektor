@@ -149,6 +149,29 @@ await s('Калькулятор: валюта доллар и обратно с�
   await page.waitForTimeout(300);
   expect((await page.locator('.calc-form .field > span').first().innerText()).includes('сум'), 'не вернулось в сумы');
 });
+await s('Калькулятор: обратный расчёт, сохранение и сравнение сценариев', async () => {
+  await gotoApp('#/calc/funnel?mode=reverse');
+  // Пример: 100 заявок при CPM 15 000, CTR 1 %, конверсии 5 % → 3 000 000 сум
+  const need = await page.locator('[data-need] strong').innerText();
+  expect(need.replace(/\s/g, '') === '3000000сум', need);
+  await page.locator('[data-save]').click();
+  await page.locator('[data-goal=sales]').click();
+  await page.locator('.calc-form [name=target]').fill('40');
+  await page.waitForTimeout(200);
+  await page.locator('[data-save]').click();
+  await page.locator('[data-pick]').nth(0).check();
+  await page.locator('[data-pick]').nth(1).check();
+  const rows = await page.locator('.compare tbody tr').count();
+  const budget = await page.locator('.compare tbody tr').first().innerText();
+  expect(rows > 10 && /млн/.test(budget), `${rows} строк, «${budget}»`);
+  const o = await overflow(page);
+  expect(!o.page, JSON.stringify(o));
+  const st = await state();
+  expect(st.scenarios.length >= 2, `сценариев ${st.scenarios.length}`);
+  // Уведомления «Сценарий сохранён» висят внизу экрана и перекрыли бы задачи в следующих шагах
+  await page.evaluate(() => document.querySelectorAll('.toast').forEach(t => t.remove()));
+  return need;
+});
 
 /* ---------- Задачи ---------- */
 await s('Задачи: быстрое добавление трёх задач', async () => {

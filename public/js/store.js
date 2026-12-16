@@ -13,6 +13,8 @@ const empty = () => ({
   // brands — все профили бренда; brand.id указывает на запись в brands
   brand: emptyBrand(),
   brands: [],
+  // scenarios — сохранённые сценарии калькулятора воронки
+  scenarios: [],
   chats: [],
   tasks: [],
   settings: { theme: 'dark', lastDirection: 'general', tasksView: 'list', currency: 'uzs' },
@@ -30,7 +32,7 @@ function load() {
       return { ...empty(), ...data, readOnly: true };
     }
     const base = empty();
-    return { ...base, ...data, brand: { ...base.brand, ...data.brand }, brands: data.brands || [], settings: { ...base.settings, ...data.settings }, deleted: { ...data.deleted } };
+    return { ...base, ...data, brand: { ...base.brand, ...data.brand }, brands: data.brands || [], scenarios: data.scenarios || [], settings: { ...base.settings, ...data.settings }, deleted: { ...data.deleted } };
   } catch {
     try { localStorage.setItem(`${KEY}:backup-${Date.now()}`, raw); } catch {}
     setTimeout(() => toast('Сохранённые данные повреждены: сделана резервная копия, начинаем с чистого листа', { type: 'error' }));
@@ -72,11 +74,12 @@ export const onChange = fn => listeners.add(fn);
 /* ---------- Синхронизация: снимок для сервера и замена данных пришедшими ---------- */
 // Сообщение, которое ещё генерируется, на сервер не отправляем — уйдёт следующим снимком
 export function snapshot() {
-  const { brand, brands, chats, tasks, settings, deleted } = state;
+  const { brand, brands, scenarios, chats, tasks, settings, deleted } = state;
   // Порядок полей как на сервере (api/sync.js): по строке JSON сравниваем снимки
   return JSON.parse(JSON.stringify({
     brand,
     brands,
+    scenarios,
     chats: chats.map(c => ({ ...c, messages: c.messages.filter(m => !m.pending) })),
     tasks, settings, deleted,
   }));
@@ -87,6 +90,7 @@ export function replaceData(data) {
   Object.assign(state, {
     brand: { ...base.brand, ...data.brand },
     brands: data.brands || [],
+    scenarios: data.scenarios || [],
     settings: { ...base.settings, ...data.settings },
     chats: data.chats || [],
     tasks: data.tasks || [],
@@ -154,6 +158,20 @@ export function restoreTask({ task, index }) {
   delete state.deleted[task.id];
   task.updatedAt = now(); // свежее отметки об удалении, если она уже ушла на сервер
   state.tasks.splice(index, 0, task);
+  save();
+}
+
+/* ---------- Сценарии калькулятора воронки ---------- */
+export const MAX_SCENARIOS = 30;
+export function saveScenario(fields) {
+  const entry = { id: uid(), createdAt: now(), updatedAt: now(), ...fields };
+  state.scenarios.unshift(entry);
+  save();
+  return entry;
+}
+export function deleteScenario(id) {
+  state.scenarios = state.scenarios.filter(s => s.id !== id);
+  markDeleted(id);
   save();
 }
 

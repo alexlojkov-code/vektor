@@ -40,6 +40,7 @@ export function mergeData(local, remote, prefer = 'local', base = null) {
   return {
     brand: { ...brand },
     brands: pick(local.brands, remote.brands).sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '') || a.id.localeCompare(b.id)),
+    scenarios: pick(local.scenarios, remote.scenarios).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')),
     settings: { ...settings },
     chats: pick(local.chats, remote.chats).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')),
     tasks: pick(local.tasks, remote.tasks),
