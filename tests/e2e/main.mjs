@@ -3,6 +3,8 @@
 // Расходует 1 запрос к AI из лимита аккаунта.
 import { webkit, devices } from 'playwright';
 import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+const fixture = name => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 import { BASE as B, step, expect, watch, overflow, report } from './lib.mjs';
 
 const browser = await webkit.launch();
@@ -305,6 +307,46 @@ await s('Чат: оценка, переименование, поиск по ч�
   const found = await page.locator('#chat-list .chat-link-title').allInnerTexts();
   expect(found.some(t => t.includes('QA')), found.join(','));
   await page.locator('#sidebar-close').click();
+});
+// Ответ AI подменяется в странице (как в онбординге): проверяем, что файл разобран и ушёл в запрос
+const stubChat = () => page.evaluate(() => {
+  const real = window.fetch;
+  window.fetch = (url, opts) => {
+    if (!String(url).includes('/api/chat')) return real(url, opts);
+    window.__sent = JSON.parse(opts.body);
+    window.fetch = real;
+    return Promise.resolve(new Response('{"type":"start"}\n{"type":"delta","text":"## Выводы\\n- Ретаргет дешевле"}\n{"type":"done","stopReason":"end_turn"}\n', { status: 200, headers: { 'Content-Type': 'application/x-ndjson' } }));
+  };
+});
+await s('Чат: XLSX из рекламного кабинета — итоги и данные уходят в AI', async () => {
+  await gotoApp('#/chat?dir=performance');
+  await page.locator('[data-attach]').setInputFiles(fixture('ads.xlsx'));
+  await page.locator('.composer-file .file-chip:not(.is-loading)').waitFor();
+  const chip = await page.locator('.composer-file').innerText();
+  expect(/3 строки × 5 столбцов/.test(chip), chip);
+  await stubChat();
+  await page.locator('[data-send]').click();
+  await page.waitForURL(/#\/chat\//);
+  await page.waitForTimeout(800);
+  const sent = await page.evaluate(() => window.__sent);
+  const last = sent?.messages.at(-1).content || '';
+  expect(/<file name="ads.xlsx">/.test(last) && /лист «Кампании»/.test(last) && /Расход, сум: сумма 7 650 000/.test(last) && /без строк «Итого»/.test(last), last.slice(0, 400));
+  expect((await page.locator('.msg-user .file-chip').innerText()).includes('ads.xlsx'), 'нет плашки файла в сообщении');
+  expect((await page.locator('.chat-title').innerText()).includes('ads.xlsx'), 'название чата');
+  return '7 650 000 сум за 3 кампании';
+});
+await s('Чат: CSV в Windows-1251 и запрет неподдерживаемых файлов', async () => {
+  await page.locator('[data-attach]').setInputFiles(fixture('ads-1251.csv'));
+  await page.locator('.composer-file .file-chip:not(.is-loading)').waitFor();
+  const chip = await page.locator('.composer-file').innerText();
+  expect(/2 строки × 5 столбцов/.test(chip), chip);
+  await page.locator('[data-unattach]').click();
+  expect(await page.locator('.composer-file').isHidden(), 'файл не убрался');
+  await page.locator('[data-attach]').setInputFiles({ name: 'report.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
+  const t = await toastText();
+  expect(/CSV, XLSX/.test(t), t);
+  await page.evaluate(() => document.querySelectorAll('.toast').forEach(x => x.remove()));
+  return chip.replace(/\n/g, ' · ');
 });
 await s('Чат: выбор модели в шапке', async () => {
   const opts = await page.locator('#chat-model option').allInnerTexts();

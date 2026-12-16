@@ -4,10 +4,13 @@ import { esc, errorText, icon, applyColors, toast, openModal, confirmDialog, tod
 import { DIRECTIONS, directionById } from './directions.js';
 import { renderMarkdown, extractSteps } from './markdown.js';
 import { openExport } from './export.js';
+import { readAttachment, FileError, ACCEPT } from './files.js';
 
 const MAX_MESSAGES = 40;
 const MAX_TOTAL = 60000;
-const MAX_MESSAGE = 8000;
+const MAX_MESSAGE = 8000;          // текст сообщения
+const MAX_WITH_FILE = 32000;       // текст + файл (столько же принимает сервер)
+const FILE_DEFAULT = 'Проанализируй файл: главные выводы по цифрам, что работает и что нет, где теряем деньги, и 5 конкретных шагов.';
 
 /* ---------- Статус AI ---------- */
 let statusPromise;
@@ -62,9 +65,11 @@ function buildHistory(chat) {
   const out = [];
   for (const m of chat.messages) {
     if (m.pending || !m.content.trim()) continue;
+    const content = m.attachment ? `${m.content.slice(0, MAX_MESSAGE)}\n\n${m.attachment.payload}`.slice(0, MAX_WITH_FILE) : m.content.slice(0, MAX_MESSAGE);
     const last = out[out.length - 1];
-    if (last && last.role === m.role) last.content += `\n\n${m.content}`;
-    else out.push({ role: m.role, content: m.content.slice(0, MAX_MESSAGE) });
+    if (last && last.role === m.role && (last.content.length + content.length) <= MAX_WITH_FILE) last.content += `\n\n${content}`;
+    else if (last && last.role === m.role) last.content = content; // два сообщения подряд не влезают — берём последнее
+    else out.push({ role: m.role, content });
   }
   while (out.length && out[out.length - 1].role !== 'user') out.pop();
   const size = () => out.reduce((n, m) => n + m.content.length, 0);
@@ -137,7 +142,7 @@ async function* readEvents(body) {
 /* ---------- Отрисовка сообщений ---------- */
 function messageHTML(chat, m, isLast) {
   if (m.role === 'user') {
-    return `<article class="msg msg-user" data-id="${esc(m.id)}"><div class="bubble">${esc(m.content).replace(/\n/g, '<br>')}</div></article>`;
+    return `<article class="msg msg-user" data-id="${esc(m.id)}">${m.attachment ? fileChipHTML(m.attachment) : ''}<div class="bubble">${esc(m.content).replace(/\n/g, '<br>')}</div></article>`;
   }
   const steps = m.content && !m.pending ? extractSteps(m.content) : [];
   const body = m.content ? renderMarkdown(m.content) : (m.pending ? '<p class="typing" aria-label="AI печатает"><i></i><i></i><i></i></p>' : '');
@@ -196,7 +201,10 @@ const touchMQ = matchMedia('(hover: none) and (pointer: coarse)');
 const narrowMQ = matchMedia('(max-width: 600px)');
 
 function composerHTML(placeholder = narrowMQ.matches ? 'Опишите задачу…' : 'Опишите задачу или выберите сценарий…') {
-  return `<form class="composer" data-composer>
+  return `<div class="composer-file" data-file hidden></div>
+  <form class="composer" data-composer>
+    <label class="btn btn-icon composer-attach" title="Прикрепить CSV или XLSX для анализа">${icon('clip')}<span class="sr-only">Прикрепить файл: CSV, XLSX, TSV или TXT</span>
+      <input type="file" accept="${ACCEPT}" data-attach hidden></label>
     <label class="sr-only" for="prompt">Сообщение</label>
     <textarea id="prompt" class="composer-input" rows="1" maxlength="${MAX_MESSAGE}" placeholder="${esc(placeholder)}" enterkeyhint="${touchMQ.matches ? 'enter' : 'send'}"></textarea>
     <button class="btn btn-primary composer-send" type="submit" data-send aria-label="Отправить">${icon('send')}</button>
@@ -205,17 +213,51 @@ function composerHTML(placeholder = narrowMQ.matches ? 'Опишите зада�
   <p class="composer-hint subtle"><span class="hint-keys">Enter — отправить, Shift+Enter — новая строка. </span>Не вводите персональные данные клиентов. <a href="privacy.html" target="_blank" rel="noopener">Конфиденциальность</a></p>`;
 }
 
+// 1 строка, 2 строки, 5 строк
+const plural = (n, one, few, many) => `${n} ${n % 10 === 1 && n % 100 !== 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? few : many}`;
+const fileMeta = a => [a.rows !== null && a.rows !== undefined ? `${plural(a.rows, 'строка', 'строки', 'строк')} × ${plural(a.cols, 'столбец', 'столбца', 'столбцов')}` : `${Math.max(1, Math.round(a.size / 1024))} КБ`, a.truncated ? 'AI увидит часть строк, итоги — по всем' : ''].filter(Boolean).join(' · ');
+const fileChipHTML = (a, removable = false) => `<div class="file-chip">${icon('file')}<span class="file-chip-text"><b>${esc(a.name)}</b><small>${esc(fileMeta(a))}</small></span>${removable ? `<button type="button" class="btn btn-icon" data-unattach aria-label="Убрать файл">${icon('close')}</button>` : ''}</div>`;
+
 function bindComposer(root, onSend, onStop) {
   const form = root.querySelector('[data-composer]');
   const ta = form.querySelector('textarea');
+  const fileBox = root.querySelector('[data-file]');
+  const picker = form.querySelector('[data-attach]');
+  let attachment = null;
   const fit = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 8 * 24 + 24)}px`; };
+  const showFile = () => {
+    fileBox.hidden = !attachment;
+    fileBox.innerHTML = attachment ? fileChipHTML(attachment, true) : '';
+    ta.placeholder = !attachment ? ta.dataset.placeholder : narrowMQ.matches ? 'Вопрос по файлу…' : 'Что узнать из файла? Можно отправить без текста';
+  };
+  ta.dataset.placeholder = ta.placeholder;
+  async function attach(file) {
+    if (!file) return;
+    fileBox.hidden = false;
+    fileBox.innerHTML = `<div class="file-chip is-loading">${icon('file')}<span class="file-chip-text"><b>${esc(file.name)}</b><small>Читаем файл…</small></span></div>`;
+    try {
+      attachment = await readAttachment(file);
+      if (attachment.truncated) toast('Файл большой: AI увидит первые строки, а итоги по столбцам посчитаны по всем');
+    } catch (err) {
+      attachment = null;
+      toast(err instanceof FileError ? err.message : 'Не удалось прочитать файл — сохраните его как CSV и попробуйте снова', { type: 'error' });
+    }
+    showFile();
+    ta.focus();
+  }
+  picker.addEventListener('change', () => { attach(picker.files[0]); picker.value = ''; });
+  fileBox.addEventListener('click', e => { if (e.target.closest('[data-unattach]')) { attachment = null; showFile(); ta.focus(); } });
+  // Перетаскивание файла на поле ввода (компьютер)
+  form.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) { e.preventDefault(); form.classList.add('is-drop'); } });
+  form.addEventListener('dragleave', () => form.classList.remove('is-drop'));
+  form.addEventListener('drop', e => { e.preventDefault(); form.classList.remove('is-drop'); attach(e.dataTransfer.files[0]); });
   ta.addEventListener('input', fit);
   ta.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !touchMQ.matches) { e.preventDefault(); form.requestSubmit(); }
   });
   form.addEventListener('submit', e => {
     e.preventDefault();
-    const text = ta.value.trim();
+    const text = ta.value.trim() || (attachment ? FILE_DEFAULT : '');
     if (!text) return;
     if (/\[[^\]]+\]/.test(text) && !form.dataset.confirmed) {
       form.dataset.confirmed = '1';
@@ -224,9 +266,12 @@ function bindComposer(root, onSend, onStop) {
       return;
     }
     delete form.dataset.confirmed;
+    const file = attachment;
+    attachment = null;
+    showFile();
     ta.value = '';
     fit();
-    onSend(text);
+    onSend(text, file);
   });
   form.querySelector('[data-stop]').addEventListener('click', onStop);
   return { ta, fit, setText(text) { ta.value = text; fit(); ta.focus(); selectPlaceholder(ta); } };
@@ -260,7 +305,7 @@ export function renderChatHome(main, query) {
     </div>`;
   let current = dir;
   const scen = main.querySelector('[data-scenarios]');
-  const composer = bindComposer(main, text => startChat(current.id, text), () => {});
+  const composer = bindComposer(main, (text, file) => startChat(current.id, text, file), () => {});
   function show(d) {
     current = d;
     main.querySelectorAll('.dir-chip').forEach(b => b.setAttribute('aria-checked', String(b.dataset.dir === d.id)));
@@ -284,10 +329,10 @@ export function renderChatHome(main, query) {
   renderBanner(main.querySelector('[data-banner]'));
 }
 
-export function startChat(direction, text) {
+export function startChat(direction, text, attachment = null) {
   const chat = createChat(direction);
-  chat.title = text.replace(/\s+/g, ' ').slice(0, 60);
-  chat.messages.push({ id: uid(), role: 'user', content: text, createdAt: now() });
+  chat.title = (attachment && text === FILE_DEFAULT ? `Анализ: ${attachment.name}` : text.replace(/\s+/g, ' ')).slice(0, 60);
+  chat.messages.push({ id: uid(), role: 'user', content: text, createdAt: now(), ...(attachment && { attachment }) });
   touchChat(chat);
   location.hash = `#/chat/${chat.id}`;
   generate(chat);
@@ -319,9 +364,9 @@ export function renderChat(main, chat) {
       <div class="composer-wrap">${composerHTML('Напишите сообщение…')}</div>
     </div>`;
   mounted = { chat, root: main };
-  const send = text => {
-    chat.messages.push({ id: uid(), role: 'user', content: text, createdAt: now() });
-    if (chat.title === 'Новый чат') chat.title = text.slice(0, 60);
+  const send = (text, attachment) => {
+    chat.messages.push({ id: uid(), role: 'user', content: text, createdAt: now(), ...(attachment && { attachment }) });
+    if (chat.title === 'Новый чат') chat.title = (attachment && text === FILE_DEFAULT ? `Анализ: ${attachment.name}` : text).slice(0, 60);
     touchChat(chat);
     refresh(chat);
     generate(chat);

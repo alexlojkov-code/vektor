@@ -6,7 +6,7 @@ import { DIRECTIONS, cleanBrand, buildSystemPrompt } from './_lib/prompts.js';
 import { takeQuota } from './_lib/quota.js';
 
 const MAX_MESSAGES = 40;
-const MAX_MESSAGE = 8000;
+const MAX_MESSAGE = 32000; // текст до 8000 + прикреплённый файл (public/js/files.js)
 const MAX_TOTAL = 60000;
 
 function validate(input) {
