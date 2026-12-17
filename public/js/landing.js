@@ -56,7 +56,14 @@ new IntersectionObserver((entries, io) => {
 
 initMotion();
 
-// 3D-объекты грузим после первой отрисовки: библиотека тяжёлая и не должна задерживать текст
+// 3D-объекты (≈150 КБ в сжатом виде) грузим, только когда страница уже загрузилась и процессор свободен:
+// иначе на телефоне они отбирают канал и процессор у первого экрана. При экономии трафика и медленной сети — не грузим.
 const load3d = () => import('./scene3d.min.js').then(m => m.start()).catch(err => console.warn('3D-объекты не загрузились', err));
-if ('requestIdleCallback' in window) requestIdleCallback(load3d, { timeout: 1500 });
-else setTimeout(load3d, 300);
+const net = navigator.connection;
+const slowNet = net && (net.saveData || /(^|-)(2g|3g)$/.test(net.effectiveType || ''));
+if (!slowNet) {
+  const idle = () => ('requestIdleCallback' in window ? requestIdleCallback(load3d, { timeout: 4000 }) : setTimeout(load3d, 1500));
+  const later = () => setTimeout(idle, matchMedia('(pointer: coarse)').matches ? 1200 : 0);
+  if (document.readyState === 'complete') later();
+  else addEventListener('load', later, { once: true });
+}
