@@ -3,13 +3,14 @@
    а копия в кэше нужна, когда сети нет или она отвечает дольше 4 секунд.
    /api/*, /_vercel/* (аналитика) и чужие домены не трогаем: AI, вход и синхронизация всегда идут в сеть.
    При изменении списка SHELL поднимите номер версии в CACHE. */
-const CACHE = 'vektor-v6';
+const CACHE = 'vektor-v7';
 const TIMEOUT_MS = 4000;
 const SHELL = [
   '/app.html',
   '/manifest.webmanifest',
   '/favicon.svg',
   '/icons/icon-192.png',
+  '/css/fonts.css', '/fonts/manrope-latin.woff2', '/fonts/manrope-cyrillic.woff2',
   '/css/tokens.css', '/css/base.css', '/css/app.css', '/css/liquid-glass.css',
   '/js/app.js', '/js/store.js', '/js/ui.js', '/js/chat.js', '/js/markdown.js', '/js/directions.js',
   '/js/tasks.js', '/js/calc.js', '/js/metrics.js', '/js/account.js', '/js/merge.js', '/js/pwa.js',
